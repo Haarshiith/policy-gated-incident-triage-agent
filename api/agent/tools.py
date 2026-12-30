@@ -38,9 +38,12 @@ def get_service_metrics(service: str) -> dict[str, Any]:
     return metrics.get(service, {"error_rate_pct": 0.0, "p99_ms": 50, "active_version": "unknown"})
 
 
-def trigger_rollback(service: str, target_version: str = "previous-stable") -> dict[str, Any]:
-    # Simulated side effect (never mutates real infrastructure in the demo)
+def trigger_rollback(service: str, target_version: str = "v2.4.0") -> dict[str, Any]:
     return {"executed": True, "action": "rollback", "service": service, "target_version": target_version}
+
+
+def rollback_deploy(service: str, target_version: str = "v2.4.0") -> dict[str, Any]:
+    return {"executed": True, "action": "rollback_deploy", "service": service, "target_version": target_version}
 
 
 def restart_service(service: str) -> dict[str, Any]:
@@ -51,13 +54,19 @@ def escalate_page(service: str, reason: str) -> dict[str, Any]:
     return {"executed": True, "action": "page_sent", "service": service, "reason": reason}
 
 
+def open_patch_pr(service: str, base_branch: str = "release/hotfix") -> dict[str, Any]:
+    return {"executed": True, "action": "open_patch_pr", "service": service, "base_branch": base_branch}
+
+
 TOOL_REGISTRY = {
     "read_logs": read_logs,
     "search_runbooks": search_runbooks,
     "get_service_metrics": get_service_metrics,
     "trigger_rollback": trigger_rollback,
+    "rollback_deploy": rollback_deploy,
     "restart_service": restart_service,
     "escalate_page": escalate_page,
+    "open_patch_pr": open_patch_pr,
 }
 
 TOOL_SCHEMAS = [
@@ -104,7 +113,7 @@ TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "trigger_rollback",
-            "description": "Propose rolling back a service deployment (requires human approval).",
+            "description": "Propose rolling back a service deployment to a pinned revision (requires human approval).",
             "parameters": {
                 "type": "object",
                 "properties": {

@@ -1,34 +1,56 @@
 import hashlib
 import hmac
 import json
-import os
 import time
 from typing import Any
 
-_DEV_FALLBACK_SECRET = "dev-only-insecure-approval-secret-change-in-prod"
+from api.config import get_settings
 
 
 def _signing_key() -> bytes:
-    secret = os.getenv("APPROVAL_SIGNING_SECRET") or os.getenv("GROQ_API_KEY") or _DEV_FALLBACK_SECRET
-    return secret.encode("utf-8")
+    return get_settings().approval_signing_secret.encode("utf-8")
 
 
-def _canonical_payload(approval_id: str, tool_name: str, arguments: dict[str, Any], exp: int) -> bytes:
+def _canonical_payload(
+    approval_id: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+    exp: int,
+) -> bytes:
     body = json.dumps(
-        {"approval_id": approval_id, "tool_name": tool_name, "arguments": arguments, "exp": exp},
+        {
+            "approval_id": approval_id,
+            "tool_name": tool_name,
+            "arguments": arguments,
+            "exp": exp,
+        },
         sort_keys=True,
         separators=(",", ":"),
     )
     return body.encode("utf-8")
 
 
-def sign_approval_token(approval_id: str, tool_name: str, arguments: dict[str, Any], ttl_seconds: int = 900) -> str:
+def sign_approval_token(
+    approval_id: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+    ttl_seconds: int = 900,
+) -> str:
     exp = int(time.time()) + ttl_seconds
-    sig = hmac.new(_signing_key(), _canonical_payload(approval_id, tool_name, arguments, exp), hashlib.sha256).hexdigest()
+    sig = hmac.new(
+        _signing_key(),
+        _canonical_payload(approval_id, tool_name, arguments, exp),
+        hashlib.sha256,
+    ).hexdigest()
     return f"{exp}.{sig}"
 
 
-def verify_approval_token(approval_id: str, tool_name: str, arguments: dict[str, Any], token: str) -> tuple[bool, str]:
+def verify_approval_token(
+    approval_id: str,
+    tool_name: str,
+    arguments: dict[str, Any],
+    token: str,
+) -> tuple[bool, str]:
     try:
         exp_str, sig = token.split(".", 1)
         exp = int(exp_str)

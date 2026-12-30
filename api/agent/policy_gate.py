@@ -1,14 +1,12 @@
-import os
+from api.config import get_settings
 from api.schemas import PolicyDecision, PolicyVerdict
 
-# Read-only investigative tools execute automatically
 AUTO_ALLOW_TOOLS = {
     "read_logs",
     "search_runbooks",
     "get_service_metrics",
 }
 
-# Mutating tools ALWAYS pause for Human-in-the-Loop approval (when enabled)
 APPROVAL_REQUIRED_TOOLS = {
     "trigger_rollback": "Reverts a production deployment to the previous stable revision.",
     "rollback_deploy": "Reverts a production deployment to a pinned revision.",
@@ -17,7 +15,6 @@ APPROVAL_REQUIRED_TOOLS = {
     "open_patch_pr": "Opens a remediation pull request against a target branch.",
 }
 
-# Explicitly forbidden actions (proves hard safety boundaries)
 BLOCKED_TOOLS = {
     "drop_database",
     "delete_logs",
@@ -27,10 +24,6 @@ BLOCKED_TOOLS = {
 UNPINNED_TARGETS = {"latest", "head", "main", "master", "prod", "production"}
 PROTECTED_BRANCHES = {"main", "master", "production"}
 SENSITIVE_QUERY_TERMS = ("secret", "password", "api_key", "token", "/etc/shadow", "private_key")
-
-
-def _is_mutating_execution_allowed() -> bool:
-    return os.getenv("ALLOW_MUTATING_EXECUTION", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def evaluate_policy(tool_name: str, arguments: dict | None = None) -> PolicyDecision:
@@ -85,7 +78,7 @@ def evaluate_policy(tool_name: str, arguments: dict | None = None) -> PolicyDeci
             )
 
     if tool_name in APPROVAL_REQUIRED_TOOLS:
-        if not _is_mutating_execution_allowed():
+        if not get_settings().allow_mutating_execution:
             return PolicyDecision(
                 tool_name=tool_name,
                 verdict=PolicyVerdict.BLOCK,
@@ -99,7 +92,6 @@ def evaluate_policy(tool_name: str, arguments: dict | None = None) -> PolicyDeci
             risk_level="high",
         )
 
-    # Default-deny (fail closed) for any unknown/hallucinated tool name
     return PolicyDecision(
         tool_name=tool_name,
         verdict=PolicyVerdict.BLOCK,

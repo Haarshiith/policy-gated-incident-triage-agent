@@ -47,11 +47,11 @@ class TraceStep(BaseModel):
 
 class PendingApproval(BaseModel):
     approval_id: str
-    approval_token: str
     tool_name: str
     arguments: dict[str, Any]
     reason: str
     risk_level: Literal["high", "critical"]
+    approval_token: str
 
 
 class TriageResponse(BaseModel):
@@ -68,7 +68,7 @@ class TriageResponse(BaseModel):
 
 class ApprovalActionRequest(BaseModel):
     approval_id: str
-    approval_token: str
     tool_name: str
     arguments: dict[str, Any]
+    approval_token: str
     approved: bool

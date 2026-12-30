@@ -1,5 +1,6 @@
 import pytest
 from pydantic import ValidationError
+
 from api.schemas import ApprovalActionRequest, TriageRequest
 
 
@@ -10,7 +11,11 @@ def test_triage_request_rejects_oversized_description():
 
 def test_approval_request_requires_token_and_bool():
     with pytest.raises(ValidationError):
-        ApprovalActionRequest(approval_id="APR-1", tool_name="trigger_rollback", arguments={})
+        ApprovalActionRequest(
+            approval_id="APR-1",
+            tool_name="trigger_rollback",
+            arguments={},
+        )
 
 
 def test_valid_approval_request_parses():

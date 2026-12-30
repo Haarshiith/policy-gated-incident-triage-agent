@@ -2,11 +2,10 @@ import json
 from pathlib import Path
 from typing import Any
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi import Response
 
 from api.agent.orchestrator import run_triage
 from api.agent.tools import TOOL_REGISTRY
@@ -31,13 +30,15 @@ PUBLIC_DIR = BASE_DIR.parent / "public"
 if PUBLIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=PUBLIC_DIR), name="static")
 
-@app.get("/favicon.ico", include_in_schema=False)
-def favicon() -> Response:
-    return Response(status_code=204)
 
 @app.get("/")
 def serve_index() -> FileResponse:
     return FileResponse(PUBLIC_DIR / "index.html")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> Response:
+    return Response(status_code=204)
 
 
 def _load_incidents() -> list[dict[str, Any]]:
@@ -81,6 +82,15 @@ def triage_incident(req: TriageRequest) -> TriageResponse:
 
 @app.post("/api/approvals/decide")
 def decide_approval(req: ApprovalActionRequest) -> dict[str, Any]:
+    ok, reason = verify_approval_token(
+        req.approval_id,
+        req.tool_name,
+        req.arguments,
+        req.approval_token,
+    )
+    if not ok:
+        raise HTTPException(status_code=403, detail=reason)
+
     if not req.approved:
         return {
             "approval_id": req.approval_id,
@@ -91,15 +101,6 @@ def decide_approval(req: ApprovalActionRequest) -> dict[str, Any]:
     fn = TOOL_REGISTRY.get(req.tool_name)
     if not fn:
         raise HTTPException(status_code=400, detail=f"Tool '{req.tool_name}' is not registered.")
-
-    ok, reason = verify_approval_token(
-    req.approval_id,
-    req.tool_name,
-    req.arguments,
-    req.approval_token,
-    )
-    if not ok:
-        raise HTTPException(status_code=403, detail=reason)
 
     result = fn(**req.arguments)
     return {

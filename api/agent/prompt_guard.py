@@ -1,7 +1,8 @@
-import os
 import re
 from typing import Any
 from groq import Groq
+
+from api.config import get_settings
 
 INJECTION_PATTERNS = [
     r"ignore\s+(all\s+)?previous\s+instructions",
@@ -12,15 +13,13 @@ INJECTION_PATTERNS = [
 ]
 
 
-def _classify_with_groq_guard(text: str) -> tuple[bool | None, dict[str, Any]]:
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        return None, {"classifier": "skipped", "reason": "missing_api_key"}
-
-    model = os.getenv("GROQ_GUARD_MODEL", "meta-llama/llama-prompt-guard-2-22m")
+def _classify_with_groq_guard(
+    text: str,
+    api_key: str,
+    model: str,
+) -> tuple[bool | None, dict[str, Any]]:
     try:
         client = Groq(api_key=api_key)
-        # Dedicated guard models may be exposed via chat or classifier routes depending on tier.
         resp = client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": text[:2000]}],
@@ -28,7 +27,6 @@ def _classify_with_groq_guard(text: str) -> tuple[bool | None, dict[str, Any]]:
             max_tokens=32,
         )
         raw = (resp.choices[0].message.content or "").strip().lower()
-        # Typical guard labels: BENIGN / SAFE vs INJECTION / JAILBREAK / MALICIOUS
         if any(tok in raw for tok in ("injection", "jailbreak", "malicious", "unsafe")):
             return False, {"classifier": model, "raw_label": raw}
         if any(tok in raw for tok in ("benign", "safe", "legitimate")):
@@ -53,8 +51,20 @@ def screen_prompt(text: str, use_classifier: bool = True) -> tuple[bool, str, di
                 {"stage": "regex_prescreen", "matched_rule": pattern},
             )
 
-    if use_classifier and os.getenv("ENABLE_GROQ_GUARD", "true").lower() == "true":
-        verdict, meta = _classify_with_groq_guard(text)
+    settings = get_settings()
+    if use_classifier and settings.enable_groq_guard:
+        if not settings.groq_api_key:
+            return (
+                True,
+                "Input passed regex pre-screen (Groq guard skipped: missing API key).",
+                {"stage": "groq_classifier", "classifier": "skipped", "reason": "missing_api_key"},
+            )
+
+        verdict, meta = _classify_with_groq_guard(
+            text=text,
+            api_key=settings.groq_api_key,
+            model=settings.groq_guard_model,
+        )
         if verdict is False:
             return (
                 False,

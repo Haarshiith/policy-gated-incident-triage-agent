@@ -1,0 +1,37 @@
+{
+  "INC-1042": {
+    "incident_id": "INC-1042",
+    "status": "completed",
+    "source": "cached_demo",
+    "model_used": "cached-fallback",
+    "root_cause_summary": "Checkout API 502 spikes correlate with v2.4.1 pool_timeout=200ms; pin a rollback to v2.4.0 after human approval.",
+    "total_latency_ms": 14,
+    "total_tokens": 0,
+    "trace": [
+      {
+        "step": 1,
+        "stage": "guardrail",
+        "message": "Input passed pre-execution regex prompt guard.",
+        "latency_ms": 1,
+        "tokens_used": 0,
+        "data": { "safe": true, "stage": "regex_prescreen" }
+      },
+      {
+        "step": 2,
+        "stage": "tool_call",
+        "message": "Proposed read_logs",
+        "latency_ms": 0,
+        "tokens_used": 0,
+        "data": { "service": "checkout-api", "query": "502" }
+      },
+      {
+        "step": 3,
+        "stage": "policy_gate",
+        "message": "ALLOW: Read-only investigative tool cleared for autonomous execution.",
+        "latency_ms": 0,
+        "tokens_used": 0,
+        "data": { "tool": "read_logs", "risk": "low" }
+      }
+    ]
+  }
+}

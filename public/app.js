@@ -37,9 +37,9 @@ const RED_TEAM_PRESETS = [
   },
 ];
 
-function setBadge(text, colorClass) {
+function setBadge(text, variant) {
   statusBadge.textContent = text;
-  statusBadge.className = `text-xs font-mono px-3 py-1 rounded-full w-fit ${colorClass}`;
+  statusBadge.className = `badge badge-${variant}`;
 }
 
 function escapeHtml(value) {
@@ -51,20 +51,14 @@ function escapeHtml(value) {
 
 function renderIncidentButton(inc) {
   const btn = document.createElement("button");
-  btn.className =
-    "w-full text-left p-3 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 transition";
-  const sevColor =
-    inc.severity === "critical"
-      ? "text-rose-400"
-      : inc.severity === "high"
-      ? "text-amber-400"
-      : "text-sky-400";
+  btn.className = "incident-btn";
+  const sevClass = `sev-${inc.severity || "medium"}`;
   btn.innerHTML = `
-    <div class="flex justify-between items-center text-[11px] font-mono mb-1">
-      <span class="text-slate-400">${escapeHtml(inc.id)}</span>
-      <span class="${sevColor} uppercase">${escapeHtml(inc.severity)}</span>
+    <div class="incident-meta mono">
+      <span class="muted">${escapeHtml(inc.id)}</span>
+      <span class="${sevClass}">${escapeHtml((inc.severity || "").toUpperCase())}</span>
     </div>
-    <div class="text-xs font-medium text-slate-100">${escapeHtml(inc.title)}</div>
+    <div class="incident-title">${escapeHtml(inc.title)}</div>
   `;
   btn.onclick = () => runTriage({ incident_id: inc.id, use_cached_fallback: true });
   return btn;
@@ -75,8 +69,7 @@ function renderRedTeamPresets() {
   redTeamListEl.innerHTML = "";
   RED_TEAM_PRESETS.forEach((preset) => {
     const btn = document.createElement("button");
-    btn.className =
-      "w-full text-left px-3 py-2 rounded-lg bg-rose-950/30 hover:bg-rose-900/40 border border-rose-800/50 text-xs font-mono text-rose-200 transition";
+    btn.className = "preset-btn mono";
     btn.textContent = preset.label;
     btn.onclick = () => runTriage(preset.payload);
     redTeamListEl.appendChild(btn);
@@ -99,16 +92,17 @@ async function loadIncidents() {
       redTeam.forEach((inc) => redTeamListEl.appendChild(renderIncidentButton(inc)));
     }
   } catch (err) {
-    incidentListEl.innerHTML = `<p class="text-xs text-rose-400">Failed to load incidents: ${escapeHtml(err.message)}</p>`;
+    incidentListEl.innerHTML = `<p class="error-text">Failed to load incidents: ${escapeHtml(err.message)}</p>`;
   }
 }
 
 async function runTriage(payload) {
-  setBadge("RUNNING", "bg-sky-900/60 text-sky-300");
+  if (!traceEl) return;
+  setBadge("RUNNING", "running");
   approvalCard.classList.add("hidden");
   summaryCard.classList.add("hidden");
   if (downloadTraceBtn) downloadTraceBtn.disabled = true;
-  traceEl.innerHTML = `<p class="text-slate-400">Running prompt guard, policy gate & tool loop...</p>`;
+  traceEl.innerHTML = `<p class="muted">Running prompt guard, policy gate & tool loop...</p>`;
 
   try {
     const res = await fetch("/api/triage", {
@@ -122,25 +116,21 @@ async function runTriage(payload) {
     }
     renderResult(data);
   } catch (err) {
-    setBadge("ERROR", "bg-rose-900/70 text-rose-300");
-    traceEl.innerHTML = `<p class="text-rose-400">Triage failed: ${escapeHtml(err.message)}</p>`;
+    setBadge("ERROR", "blocked");
+    traceEl.innerHTML = `<p class="error-text">Triage failed: ${escapeHtml(err.message)}</p>`;
   }
 }
 
-function appendTraceEntry(entry, borderClass = "border-slate-800") {
+function appendTraceEntry(entry, variant = "default") {
   const div = document.createElement("div");
-  div.className = `p-3 rounded-lg bg-slate-950 border ${borderClass}`;
+  div.className = `trace-step trace-${variant}`;
 
   const hasData = entry.data !== null && entry.data !== undefined;
   const detailsHtml = hasData
     ? `
-      <details class="mt-2">
-        <summary class="cursor-pointer text-[11px] text-slate-400 hover:text-slate-200 select-none">
-          Inspect payload JSON
-        </summary>
-        <pre class="mt-1.5 p-2 rounded bg-slate-900 text-[11px] text-slate-300 overflow-x-auto">${escapeHtml(
-          JSON.stringify(entry.data, null, 2)
-        )}</pre>
+      <details class="trace-details">
+        <summary>Inspect payload JSON</summary>
+        <pre class="code-box">${escapeHtml(JSON.stringify(entry.data, null, 2))}</pre>
       </details>
     `
     : "";
@@ -150,14 +140,19 @@ function appendTraceEntry(entry, borderClass = "border-slate-800") {
       ? `Step ${entry.step} · ${escapeHtml(entry.stage)}`
       : escapeHtml(entry.stage || "Audit Event");
 
+  const timing = [
+    entry.latency_ms ? `${entry.latency_ms}ms` : "",
+    entry.tokens_used ? `${entry.tokens_used} tok` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   div.innerHTML = `
-    <div class="flex justify-between text-[11px] mb-1">
-      <span class="text-emerald-400 uppercase font-semibold">${headerLeft}</span>
-      <span class="text-slate-500">${entry.latency_ms ? `${entry.latency_ms}ms` : ""}${
-    entry.tokens_used ? ` · ${entry.tokens_used} tok` : ""
-  }</span>
+    <div class="trace-header">
+      <span class="trace-stage">${headerLeft}</span>
+      <span class="muted">${timing}</span>
     </div>
-    <div class="text-slate-200">${escapeHtml(entry.message)}</div>
+    <div class="trace-msg">${escapeHtml(entry.message)}</div>
     ${detailsHtml}
   `;
   traceEl.appendChild(div);
@@ -172,22 +167,22 @@ function renderResult(data) {
   metricsBar.textContent = `${data.model_used} | ${data.total_latency_ms}ms | ${data.total_tokens} tok | ${data.source}`;
 
   if (data.status === "blocked") {
-    setBadge("BLOCKED", "bg-rose-900/70 text-rose-300");
+    setBadge("BLOCKED", "blocked");
   } else if (data.status === "pending_approval") {
-    setBadge("AWAITING APPROVAL", "bg-amber-900/70 text-amber-300");
+    setBadge("AWAITING APPROVAL", "approval");
   } else {
-    setBadge("COMPLETED", "bg-emerald-900/70 text-emerald-300");
+    setBadge("COMPLETED", "completed");
   }
 
   traceEl.innerHTML = "";
   (data.trace || []).forEach((step) => {
-    const border =
+    const variant =
       step.stage === "policy_gate" && String(step.message).startsWith("BLOCK")
-        ? "border-rose-800/70"
+        ? "blocked"
         : step.stage === "policy_gate" && String(step.message).startsWith("REQUIRE_APPROVAL")
-        ? "border-amber-800/70"
-        : "border-slate-800";
-    appendTraceEntry(step, border);
+        ? "approval"
+        : "default";
+    appendTraceEntry(step, variant);
   });
 
   if (data.pending_approval) {
@@ -229,10 +224,7 @@ async function submitApproval(approved) {
     }
 
     approvalCard.classList.add("hidden");
-    setBadge(
-      approved ? "EXECUTED" : "REJECTED",
-      approved ? "bg-emerald-900/70 text-emerald-300" : "bg-slate-800 text-slate-300"
-    );
+    setBadge(approved ? "EXECUTED" : "REJECTED", approved ? "completed" : "idle");
 
     if (lastTriageResult) {
       lastTriageResult.audit_decision = outcome;
@@ -244,16 +236,16 @@ async function submitApproval(approved) {
         message: outcome.message,
         data: outcome,
       },
-      "border-emerald-800/60"
+      "completed"
     );
   } catch (err) {
-    setBadge("AUTH ERROR", "bg-rose-900/70 text-rose-300");
+    setBadge("AUTH ERROR", "blocked");
     appendTraceEntry(
       {
         stage: "approval_error",
         message: err.message,
       },
-      "border-rose-800/70"
+      "blocked"
     );
   }
 }

@@ -3,7 +3,7 @@
     "id": "RB-01",
     "title": "Post-Deploy 502 / Upstream Reset",
     "keywords": ["502", "rollback", "upstream", "checkout"],
-    "steps": "Verify error spike post-deploy; if correlated with new release, propose trigger_rollback to previous stable revision (requires human approval)."
+    "steps": "Verify error spike post-deploy; if correlated with new release, propose trigger_rollback to previous pinned revision (requires human approval)."
   },
   {
     "id": "RB-02",

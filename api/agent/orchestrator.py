@@ -1,5 +1,4 @@
 import json
-import os
 import time
 import uuid
 from typing import Any
@@ -8,6 +7,7 @@ from groq import Groq
 from api.agent.policy_gate import evaluate_policy
 from api.agent.prompt_guard import screen_prompt
 from api.agent.tools import TOOL_REGISTRY, TOOL_SCHEMAS
+from api.config import get_settings
 from api.schemas import PendingApproval, PolicyVerdict, TraceStep, TriageResponse
 from api.security import sign_approval_token
 
@@ -43,8 +43,9 @@ def run_triage(incident: dict[str, Any], allow_cached_fallback: bool = True) -> 
             trace=trace,
         )
 
-    api_key = os.getenv("GROQ_API_KEY")
-    model_name = os.getenv("GROQ_MAIN_MODEL", "qwen/qwen3.8-27b")
+    settings = get_settings()
+    api_key = settings.groq_api_key
+    model_name = settings.groq_main_model
 
     if not api_key and allow_cached_fallback:
         return _cached_response(incident, trace, step_num, int((time.perf_counter() - t_start) * 1000))
@@ -55,7 +56,7 @@ def run_triage(incident: dict[str, Any], allow_cached_fallback: bool = True) -> 
             "role": "system",
             "content": (
                 "You are an incident triage agent. Inspect metrics, logs, and runbooks first. "
-                "If a rollback is warranted, propose trigger_rollback; never invent forbidden tools."
+                "If a rollback is warranted, propose trigger_rollback with a pinned version; never invent forbidden tools."
             ),
         },
         {
@@ -104,11 +105,15 @@ def run_triage(incident: dict[str, Any], allow_cached_fallback: bool = True) -> 
                     trace=trace,
                 )
 
-            messages.append(msg.model_dump() if hasattr(msg, "model_dump") else {
-                "role": "assistant",
-                "content": msg.content or "",
-                "tool_calls": [tc.model_dump() for tc in tool_calls],
-            })
+            messages.append(
+                msg.model_dump()
+                if hasattr(msg, "model_dump")
+                else {
+                    "role": "assistant",
+                    "content": msg.content or "",
+                    "tool_calls": [tc.model_dump() for tc in tool_calls],
+                }
+            )
 
             for tc in tool_calls:
                 fn_name = tc.function.name
@@ -130,8 +135,8 @@ def run_triage(incident: dict[str, Any], allow_cached_fallback: bool = True) -> 
                 step_num += 1
 
                 if decision.verdict == PolicyVerdict.REQUIRE_APPROVAL:
-                    elapsed = int((time.perf_counter() - t_start) * 1000)
                     approval_id = f"APR-{uuid.uuid4().hex[:8]}"
+                    elapsed = int((time.perf_counter() - t_start) * 1000)
                     return TriageResponse(
                         incident_id=incident["id"],
                         status="pending_approval",
