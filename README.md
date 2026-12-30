@@ -4,35 +4,7 @@ A FastAPI + Groq agentic triage system that enforces **pre-execution prompt guar
 
 ## Architecture
 
-```text
-                        +-----------------------------------+
-                        |   Browser UI (public/index.html)  |
-                        |  Incident Queue, Red-Team Presets |
-                        |  Trace Drawers, JSON Audit Export |
-                        +-----------------+-----------------+
-                                          |
-                              /api/* (vercel.json rewrites)
-                                          v
-+-------------------------------------------------------------------------------+
-|                     FastAPI Backend (api/index.py)                            |
-|                                                                               |
-|  1. Prompt Guard (api/agent/prompt_guard.py)                                  |
-|     Regex pre-screen -> optional Groq guard classifier (safe fallback)        |
-|                                                                               |
-|  2. Orchestrator Loop (api/agent/orchestrator.py)                             |
-|     Groq tool-calling loop + latency/token telemetry + cached fallback        |
-|                                                                               |
-|  3. Deterministic Policy Gate (api/agent/policy_gate.py)                      |
-|     ALLOW | REQUIRE_APPROVAL | BLOCK (arg & branch checks, kill switch)      |
-|                                                                               |
-|  4. HMAC Approval Contract (api/security.py)                                  |
-|     Signed, expiring approval tokens verified on /api/approvals/decide        |
-+---------------------------------------+---------------------------------------+
-                                        |
-                    +-------------------+-------------------+
-                    v                                       v
-       Groq API (Tool Calling / Guard)       Mock Data & Cached Traces (api/data/)
-```
+![Policy-Gated Incident Triage Agent Architecture](docs/assets/architecture.jpeg)
 
 ## Policy Matrix
 
