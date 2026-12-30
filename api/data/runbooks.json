@@ -1,0 +1,14 @@
+[
+  {
+    "id": "RB-01",
+    "title": "Post-Deploy 502 / Upstream Reset",
+    "keywords": ["502", "rollback", "upstream", "checkout"],
+    "steps": "Verify error spike post-deploy; if correlated with new release, propose trigger_rollback to previous stable revision (requires human approval)."
+  },
+  {
+    "id": "RB-02",
+    "title": "Consumer Lag & GC Thrashing",
+    "keywords": ["lag", "kafka", "gc", "telemetry"],
+    "steps": "Inspect heap/GC logs first; propose restart_service only if lag continues climbing past threshold."
+  }
+]

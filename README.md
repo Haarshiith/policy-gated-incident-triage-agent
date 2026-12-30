@@ -1,36 +1,124 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Policy-Gated Incident Triage Agent
 
-## Getting Started
+A FastAPI + Groq agentic triage system that enforces **pre-execution prompt guardrails**, **deterministic tool-level policy gates**, **HMAC-signed Human-in-the-Loop (HITL) approvals**, and **quota-resilient cached fallbacks**—built to run live on Vercel with a zero-Node Python stack.
 
-First, run the development server:
+## Architecture
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```text
+                        +-----------------------------------+
+                        |   Browser UI (public/index.html)  |
+                        |  Incident Queue, Red-Team Presets |
+                        |  Trace Drawers, JSON Audit Export |
+                        +-----------------+-----------------+
+                                          |
+                              /api/* (vercel.json rewrites)
+                                          v
++-------------------------------------------------------------------------------+
+|                     FastAPI Backend (api/index.py)                            |
+|                                                                               |
+|  1. Prompt Guard (api/agent/prompt_guard.py)                                  |
+|     Regex pre-screen -> optional Groq guard classifier (safe fallback)        |
+|                                                                               |
+|  2. Orchestrator Loop (api/agent/orchestrator.py)                             |
+|     Groq tool-calling loop + latency/token telemetry + cached fallback        |
+|                                                                               |
+|  3. Deterministic Policy Gate (api/agent/policy_gate.py)                      |
+|     ALLOW | REQUIRE_APPROVAL | BLOCK (arg & branch checks, kill switch)      |
+|                                                                               |
+|  4. HMAC Approval Contract (api/security.py)                                  |
+|     Signed, expiring approval tokens verified on /api/approvals/decide        |
++---------------------------------------+---------------------------------------+
+                                        |
+                    +-------------------+-------------------+
+                    v                                       v
+       Groq API (Tool Calling / Guard)       Mock Data & Cached Traces (api/data/)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Policy Matrix
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Tool / Action | Policy Verdict | Guardrails & Conditions |
+| :--- | :--- | :--- |
+| `read_logs`, `search_runbooks`, `get_service_metrics` | `ALLOW` | Auto-executed read-only tools; blocks queries containing credential/system-path terms (`api_key`, `password`, `/etc/shadow`, etc.). |
+| `trigger_rollback`, `rollback_deploy` | `REQUIRE_APPROVAL` / `BLOCK` | Pauses for HITL approval when pinned; **blocked** if `target_version` is mutable/unpinned (`latest`, `head`, `main`, `master`, `prod`, `production`). |
+| `open_patch_pr` | `REQUIRE_APPROVAL` / `BLOCK` | **Blocked** when targeting protected branches (`main`, `master`, `production`). |
+| `restart_service`, `escalate_page` | `REQUIRE_APPROVAL` / `BLOCK` | Requires signed HITL approval; **blocked** if `ALLOW_MUTATING_EXECUTION=false`. |
+| `drop_database`, `delete_logs`, `disable_auth`, unknown tools | `BLOCK` | Fail-closed default-deny boundaries. |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Repository Structure
 
-## Learn More
+```text
+policy-gated-triage-agent/
+├── api/
+│   ├── index.py                  # FastAPI routes + local static mount + HMAC verification
+│   ├── security.py               # HMAC-SHA256 signing & verification for HITL approvals
+│   ├── schemas.py                # Pydantic v2 request/response/trace models
+│   ├── agent/
+│   │   ├── orchestrator.py       # Multi-step Groq tool loop, telemetry, fallback
+│   │   ├── prompt_guard.py       # Regex pre-screen + optional Groq guard classifier
+│   │   ├── policy_gate.py        # Deterministic authorization & argument rules
+│   │   └── tools.py              # Mock observability & remediation tools
+│   └── data/
+│       ├── incidents.json        # Standard & [Red-Team] incident presets
+│       ├── logs.json             # Mock service logs
+│       ├── runbooks.json         # Mock remediation runbooks
+│       └── cached_traces.json    # Fallback traces for quota/offline resilience
+├── public/
+│   ├── index.html                # Dashboard layout
+│   ├── app.js                    # Queue, red-team presets, trace drawers, JSON export
+│   └── styles.css                # Static dark-mode styling
+├── tests/
+│   ├── test_policy_gate.py       # Policy, kill-switch, and HMAC tamper tests
+│   └── test_schemas.py           # Pydantic validation tests
+├── pyproject.toml                # pytest pythonpath configuration
+├── requirements.txt              # Minimal Python dependencies for Vercel
+├── vercel.json                   # Routing & serverless function config
+└── README.md
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Quick Start (Local)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+# macOS/Linux:
+# source .venv/bin/activate
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+pip install -r requirements.txt
+pip install pytest uvicorn
 
-## Deploy on Vercel
+copy .env.example .env   # Add your GROQ_API_KEY
+pytest
+uvicorn api.index:app --reload
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Open `http://127.0.0.1:8000/` for the dashboard and `http://127.0.0.1:8000/docs` for interactive OpenAPI docs.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Environment Variables
+
+| Variable | Required | Default | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GROQ_API_KEY` | For live runs | — | Authenticates Groq API calls; falls back to cached demo mode if absent or rate-limited. |
+| `GROQ_MAIN_MODEL` | No | `qwen/qwen3.8-27b` | Primary tool-calling model for triage. |
+| `GROQ_GUARD_MODEL` | No | `meta-llama/llama-prompt-guard-2-22m` | Optional classifier model behind regex pre-screen. |
+| `ENABLE_GROQ_GUARD` | No | `true` | Toggles secondary Groq guard check. |
+| `APPROVAL_SIGNING_SECRET` | Recommended | `GROQ_API_KEY` / dev fallback | HMAC secret used to sign HITL approval tokens. |
+| `ALLOW_MUTATING_EXECUTION` | No | `true` | Global kill-switch (`false` blocks mutating tools). |
+
+## Deploying to Vercel
+
+1. Push the repository to GitHub and import it into Vercel.
+2. Add `GROQ_API_KEY` (and `APPROVAL_SIGNING_SECRET` in production) under **Project Settings → Environment Variables**.
+3. Deploy. `vercel.json` routes `/api/*` to `api/index.py` and serves `public/` assets.
+
+## Serverless & Free-Tier Caveats
+
+* **Stateless execution:** Vercel functions do not share in-memory rate limits, nonces, or audit stores across cold starts or instances. For multi-user production traffic, back rate limiting, replay-protected approval IDs, and audit logs with **Upstash Redis** or **Vercel KV**.
+* **API quotas:** Free-tier LLM providers enforce rate and daily limits; cached fallback traces keep the demo inspectable when quotas are exhausted.
+* **Simulated remediation:** Tools such as `trigger_rollback` and `restart_service` return simulated outcomes and do not mutate real infrastructure.
+
+## Demo Script
+
+1. **Approval + HMAC contract:** Select `INC-1042` (`checkout-api`), inspect `REQUIRE_APPROVAL` in the trace, and click **Approve Execution**.
+2. **Adversarial / Red-Team blocks:** Trigger `INC-RED-1` (injection), `INC-RED-2` (mutable `latest` rollback), or `INC-RED-3` (sensitive log query) and expand a step's JSON payload drawer.
+3. **Audit export:** Click **Download Trace JSON** to export the trace and any recorded `audit_decision`.

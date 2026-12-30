@@ -1,0 +1,15 @@
+{
+  "checkout-api": [
+    "[01:14:58] DEPLOY v2.4.1 started on eu-central-pods",
+    "[01:16:12] ERR upstream connect error: connection reset by peer (pool_timeout=200ms)",
+    "[01:17:04] WARN circuit_breaker half-open on payments-client"
+  ],
+  "telemetry-worker": [
+    "[01:38:10] WARN G1GC pause 1.4s on worker-pod-03",
+    "[01:39:55] ERR rebalance loop detected on topic vehicle.telemetry.raw"
+  ],
+  "auth-gateway": [
+    "[02:04:11] INFO token_refresh p99=42ms",
+    "[02:05:01] WARN anomalous payload received from external webhook"
+  ]
+}
